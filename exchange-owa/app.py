@@ -59,6 +59,16 @@ def _detect_version() -> str:
 _FESERVERS = [s.strip() for s in os.environ.get(
     "OWA_FESERVERS", "EXCH-FE01,EXCH-FE02").split(",") if s.strip()]
 
+# Application Request Routing (ARR): módulo de IIS que se usa como reverse-proxy
+# delante de Exchange. Se anuncia con una segunda cabecera `X-Powered-By: ARR/x.x`.
+# Wappalyzer (el motor del fingerprint-scanner de Sentra) detecta ARR con esa
+# cabecera y ARR *implica IIS*, así que es lo que hace que el honeypot se marque
+# como IIS incluso detrás de un borde (Vercel) que reescribe la cabecera `Server`.
+# Al servirlo uno mismo, el `Server: Microsoft-IIS/10.0` ya marca IIS por su
+# cuenta; ARR es además un topología real y plausible delante de Exchange.
+ARR_ENABLED = os.environ.get("OWA_ARR", "1") == "1"
+ARR_VERSION = os.environ.get("OWA_ARR_VERSION", "3.0")
+
 # GeoIP: usa ip-api.com (gratis, sin key, máx 45 req/min)
 GEOIP_ENABLED = os.environ.get("GEOIP_ENABLED", "1") == "1"
 
@@ -315,6 +325,12 @@ def _fingerprint_headers(resp: Response, *, owa_version: bool, feserver: bool,
     resp.headers["request-id"] = _request_id()
     if powered_by:
         resp.headers["X-Powered-By"] = "ASP.NET"
+        if ARR_ENABLED:
+            # Segunda línea X-Powered-By para ARR (implica IIS en Wappalyzer).
+            # Va DESPUÉS de ASP.NET a propósito: si un borde que colapsa cabeceras
+            # repetidas (Vercel) se queda con la última, sobrevive ésta; ASP.NET
+            # se sigue detectando por X-AspNet-Version.
+            resp.headers.add("X-Powered-By", f"ARR/{ARR_VERSION}")
     if owa_version:
         resp.headers["X-OWA-Version"] = OWA_VERSION
     if feserver:
