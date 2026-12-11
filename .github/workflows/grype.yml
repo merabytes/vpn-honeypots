@@ -28,7 +28,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        honeypot: [citrix-gateway, globalprotect]
+        honeypot: [citrix-gateway, globalprotect, exchange-owa]
     steps:
       - uses: actions/checkout@v7
 
