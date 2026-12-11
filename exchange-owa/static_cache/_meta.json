@@ -1,0 +1,369 @@
+{
+  "root_redirect": {
+    "status": 302,
+    "ctype": "",
+    "size": 0,
+    "headers": {
+      "Cache-Control": "no-cache",
+      "Pragma": "no-cache",
+      "Location": "https://{{HOST}}/owa/",
+      "Server": "Microsoft-IIS/10.0",
+      "X-FEServer": "{{FESERVER}}",
+      "X-RequestId": "a5be71a6-4836-4be7-b006-0b4334ebf02f",
+      "Date": "Fri, 11 Dec 2026 00:37:51 GMT",
+      "Connection": "close",
+      "Content-Length": "0"
+    }
+  },
+  "owa/redirect.html": {
+    "status": 302,
+    "ctype": "text/html; charset=utf-8",
+    "size": 220,
+    "headers": {
+      "Content-Type": "text/html; charset=utf-8",
+      "Location": "https://{{HOST}}/owa/auth/logon.aspx?url=https%3a%2f%2f{{HOST}}%2fowa%2f&reason=0",
+      "Server": "Microsoft-IIS/10.0",
+      "request-id": "a1f6277a-eab4-45d3-a21e-edd9bcf98742",
+      "X-OWA-Version": "15.2.2562.17",
+      "X-Powered-By": "ASP.NET",
+      "X-FEServer": "{{FESERVER}}",
+      "Content-Security-Policy": "; script-src-attr 'none'",
+      "Date": "Fri, 11 Dec 2026 00:37:52 GMT",
+      "Content-Length": "220"
+    }
+  },
+  "ecp/redirect.html": {
+    "status": 302,
+    "ctype": "text/html; charset=utf-8",
+    "size": 220,
+    "headers": {
+      "Cache-Control": "private",
+      "Content-Type": "text/html; charset=utf-8",
+      "Location": "https://{{HOST}}/owa/auth/logon.aspx?url=https%3a%2f%2f{{HOST}}%2fecp%2f&reason=0",
+      "Server": "Microsoft-IIS/10.0",
+      "request-id": "6a27f654-3f06-4e23-8e8b-ce5618b101e8",
+      "X-AspNet-Version": "4.0.30319",
+      "X-OWA-Version": "15.2.2562.17",
+      "X-Powered-By": "ASP.NET",
+      "X-FEServer": "{{FESERVER}}",
+      "Date": "Fri, 11 Dec 2026 00:37:52 GMT",
+      "Content-Length": "220"
+    }
+  },
+  "owa/auth/logon.aspx": {
+    "status": 200,
+    "ctype": "text/html; charset=utf-8",
+    "size": 58789,
+    "headers": {
+      "Cache-Control": "no-cache, no-store",
+      "Pragma": "no-cache",
+      "Content-Type": "text/html; charset=utf-8",
+      "Expires": "-1",
+      "Server": "Microsoft-IIS/10.0",
+      "request-id": "bc52b707-d359-420b-877b-e9d836baa681",
+      "X-Frame-Options": "SAMEORIGIN",
+      "X-AspNet-Version": "4.0.30319",
+      "X-Powered-By": "ASP.NET",
+      "Date": "Fri, 11 Dec 2026 00:37:52 GMT",
+      "Content-Length": "58789"
+    }
+  },
+  "owa/auth/logoff.aspx": {
+    "status": 200,
+    "ctype": "text/html; charset=utf-8",
+    "size": 61148,
+    "headers": {
+      "Cache-Control": "no-cache, no-store",
+      "Pragma": "no-cache",
+      "Content-Type": "text/html; charset=utf-8",
+      "Expires": "-1",
+      "Server": "Microsoft-IIS/10.0",
+      "request-id": "4b4c1c47-d512-4b89-bfa8-6d509cf6f1c7",
+      "X-AspNet-Version": "4.0.30319",
+      "X-Powered-By": "ASP.NET",
+      "Date": "Fri, 11 Dec 2026 00:37:53 GMT",
+      "Content-Length": "61148"
+    }
+  },
+  "owa/auth/errorFE.aspx": {
+    "status": 500,
+    "ctype": "text/html; charset=utf-8",
+    "size": 26783,
+    "headers": {
+      "Cache-Control": "no-cache, no-store",
+      "Pragma": "no-cache",
+      "Content-Type": "text/html; charset=utf-8",
+      "Expires": "-1",
+      "Server": "Microsoft-IIS/10.0",
+      "request-id": "ed5de7cf-6de3-4080-bfd8-15508aba2504",
+      "X-OWA-Version": "15.2.2562.17",
+      "X-FEServer": "{{FESERVER}}",
+      "X-Content-Type-Options": "nosniff",
+      "X-AspNet-Version": "4.0.30319",
+      "X-Powered-By": "ASP.NET",
+      "Date": "Fri, 11 Dec 2026 00:37:53 GMT",
+      "Content-Length": "26783"
+    }
+  },
+  "404.html": {
+    "status": 404,
+    "ctype": "",
+    "size": 0,
+    "headers": {
+      "Server": "Microsoft-IIS/10.0",
+      "Date": "Fri, 11 Dec 2026 00:37:53 GMT",
+      "Content-Length": "0"
+    }
+  },
+  "autodiscover/autodiscover.xml": {
+    "status": 401,
+    "ctype": "",
+    "size": 0,
+    "headers": {
+      "Server": "Microsoft-IIS/10.0",
+      "request-id": "158f867a-ba8f-47f3-b259-f832bb2931bf",
+      "X-SOAP-Enabled": "True",
+      "X-WSSecurity-Enabled": "True",
+      "X-WSSecurity-For": "None",
+      "X-OAuth-Enabled": "True",
+      "X-OWA-Version": "15.2.2562.17",
+      "WWW-Authenticate": "Negotiate, NTLM, Basic realm=\"{{HOST}}\"",
+      "X-Powered-By": "ASP.NET",
+      "X-FEServer": "{{FESERVER}}",
+      "Date": "Fri, 11 Dec 2026 00:37:55 GMT",
+      "Content-Length": "0"
+    }
+  },
+  "ews/exchange.asmx": {
+    "status": 401,
+    "ctype": "",
+    "size": 0,
+    "headers": {
+      "Server": "Microsoft-IIS/10.0",
+      "request-id": "49871255-102c-45cf-9cf2-247e0334a4ab",
+      "X-WSSecurity-Enabled": "True",
+      "X-WSSecurity-For": "None",
+      "X-OAuth-Enabled": "True",
+      "X-OWA-Version": "15.2.2562.17",
+      "WWW-Authenticate": "Negotiate, NTLM",
+      "X-Powered-By": "ASP.NET",
+      "X-FEServer": "{{FESERVER}}",
+      "Date": "Fri, 11 Dec 2026 00:37:55 GMT",
+      "Content-Length": "0"
+    }
+  },
+  "Microsoft-Server-ActiveSync": {
+    "status": 401,
+    "ctype": "",
+    "size": 0,
+    "headers": {
+      "Server": "Microsoft-IIS/10.0",
+      "request-id": "c7945e67-0d5d-4240-a14e-c5549dc0fe29",
+      "X-OWA-Version": "15.2.2562.17",
+      "X-Powered-By": "ASP.NET",
+      "X-FEServer": "{{FESERVER}}",
+      "WWW-Authenticate": "Basic realm=\"{{HOST}}\"",
+      "Date": "Fri, 11 Dec 2026 00:37:55 GMT",
+      "Content-Length": "0"
+    }
+  },
+  "mapi/emsmdb": {
+    "status": 401,
+    "ctype": "",
+    "size": 0,
+    "headers": {
+      "Server": "Microsoft-IIS/10.0",
+      "request-id": "85b98644-2fa2-4349-bf5d-d5d3372d532c",
+      "X-OWA-Version": "15.2.2562.17",
+      "WWW-Authenticate": "Negotiate, NTLM",
+      "X-Powered-By": "ASP.NET",
+      "X-FEServer": "{{FESERVER}}",
+      "Date": "Fri, 11 Dec 2026 00:37:55 GMT",
+      "Content-Length": "0"
+    }
+  },
+  "mapi/nspi": {
+    "status": 401,
+    "ctype": "",
+    "size": 0,
+    "headers": {
+      "Server": "Microsoft-IIS/10.0",
+      "request-id": "b69ed5d8-b540-4e75-b9d9-46b2abc54fdb",
+      "X-OWA-Version": "15.2.2562.17",
+      "WWW-Authenticate": "Negotiate, NTLM",
+      "X-Powered-By": "ASP.NET",
+      "X-FEServer": "{{FESERVER}}",
+      "Date": "Fri, 11 Dec 2026 00:37:56 GMT",
+      "Content-Length": "0"
+    }
+  },
+  "oab/index": {
+    "status": 401,
+    "ctype": "",
+    "size": 0,
+    "headers": {
+      "Server": "Microsoft-IIS/10.0",
+      "request-id": "d8bc2c2f-623d-49d4-8840-bf57382ebd8a",
+      "X-OWA-Version": "15.2.2562.17",
+      "WWW-Authenticate": "Negotiate, NTLM",
+      "X-Powered-By": "ASP.NET",
+      "X-FEServer": "{{FESERVER}}",
+      "Date": "Fri, 11 Dec 2026 00:37:56 GMT",
+      "Content-Length": "0"
+    }
+  },
+  "rpc/rpcproxy.dll": {
+    "status": 401,
+    "ctype": "",
+    "size": 0,
+    "headers": {
+      "Server": "Microsoft-IIS/10.0",
+      "request-id": "674d96ab-683f-40f9-943b-467dcfc37a7a",
+      "X-OWA-Version": "15.2.2562.17",
+      "WWW-Authenticate": "Negotiate, NTLM, Basic realm=\"{{HOST}}\"",
+      "Date": "Fri, 11 Dec 2026 00:37:56 GMT",
+      "Content-Length": "0"
+    }
+  },
+  "powershell": {
+    "status": 401,
+    "ctype": "",
+    "size": 0,
+    "headers": {
+      "Server": "Microsoft-IIS/10.0",
+      "request-id": "3baa735a-ec69-4a9d-8f13-2864a0af706f",
+      "WWW-Authenticate": "Kerberos",
+      "X-OWA-Version": "15.2.2562.17",
+      "X-Powered-By": "ASP.NET",
+      "X-FEServer": "{{FESERVER}}",
+      "Date": "Fri, 11 Dec 2026 00:37:57 GMT",
+      "Content-Length": "0"
+    }
+  },
+  "owa/auth/15.2.2562/themes/resources/favicon.ico": {
+    "status": 200,
+    "ctype": "image/x-icon",
+    "size": 7886,
+    "headers": {
+      "Cache-Control": "public,max-age=2592000",
+      "Content-Type": "image/x-icon",
+      "Last-Modified": "Fri, 23 May 2025 17:29:42 GMT",
+      "Accept-Ranges": "bytes",
+      "ETag": "\"04795448ccdb1:0\"",
+      "Server": "Microsoft-IIS/10.0",
+      "request-id": "5350aaeb-9328-415e-9073-0ea4efea0530",
+      "X-Powered-By": "ASP.NET",
+      "Date": "Fri, 11 Dec 2026 00:37:57 GMT",
+      "Content-Length": "7886"
+    }
+  },
+  "owa/auth/15.2.2562/themes/resources/segoeui-regular.ttf": {
+    "status": 200,
+    "ctype": "application/octet-stream",
+    "size": 56760,
+    "headers": {
+      "Cache-Control": "public,max-age=2592000",
+      "Content-Type": "application/octet-stream",
+      "Last-Modified": "Fri, 23 May 2025 17:29:42 GMT",
+      "Accept-Ranges": "bytes",
+      "ETag": "\"04795448ccdb1:0\"",
+      "Server": "Microsoft-IIS/10.0",
+      "request-id": "9abad197-ec13-4703-bbff-c387970c13ea",
+      "X-Powered-By": "ASP.NET",
+      "Date": "Fri, 11 Dec 2026 00:37:57 GMT",
+      "Content-Length": "56760"
+    }
+  },
+  "owa/auth/15.2.2562/themes/resources/segoeui-regular.eot": {
+    "status": 200,
+    "ctype": "application/vnd.ms-fontobject",
+    "size": 26797,
+    "headers": {
+      "Cache-Control": "public,max-age=2592000",
+      "Content-Type": "application/vnd.ms-fontobject",
+      "Last-Modified": "Fri, 23 May 2025 17:29:42 GMT",
+      "Accept-Ranges": "bytes",
+      "ETag": "\"04795448ccdb1:0\"",
+      "Server": "Microsoft-IIS/10.0",
+      "request-id": "7334c0e7-7b8d-4d23-b57f-e523609b8164",
+      "X-Powered-By": "ASP.NET",
+      "Date": "Fri, 11 Dec 2026 00:37:57 GMT",
+      "Content-Length": "26797"
+    }
+  },
+  "owa/auth/15.2.2562/themes/resources/segoeui-semibold.ttf": {
+    "status": 200,
+    "ctype": "application/octet-stream",
+    "size": 48952,
+    "headers": {
+      "Cache-Control": "public,max-age=2592000",
+      "Content-Type": "application/octet-stream",
+      "Last-Modified": "Fri, 23 May 2025 17:29:42 GMT",
+      "Accept-Ranges": "bytes",
+      "ETag": "\"04795448ccdb1:0\"",
+      "Server": "Microsoft-IIS/10.0",
+      "request-id": "298cc557-3264-4a03-a0fc-20b67d1f71c4",
+      "X-Powered-By": "ASP.NET",
+      "Date": "Fri, 11 Dec 2026 00:37:58 GMT",
+      "Content-Length": "48952"
+    }
+  },
+  "owa/auth/15.2.2562/themes/resources/segoeui-semibold.eot": {
+    "status": 200,
+    "ctype": "application/vnd.ms-fontobject",
+    "size": 24345,
+    "headers": {
+      "Cache-Control": "public,max-age=2592000",
+      "Content-Type": "application/vnd.ms-fontobject",
+      "Last-Modified": "Fri, 23 May 2025 17:29:42 GMT",
+      "Accept-Ranges": "bytes",
+      "ETag": "\"04795448ccdb1:0\"",
+      "Server": "Microsoft-IIS/10.0",
+      "request-id": "641187cd-2b5d-45d7-867f-eddba9a1da98",
+      "X-Powered-By": "ASP.NET",
+      "Date": "Fri, 11 Dec 2026 00:37:58 GMT",
+      "Content-Length": "24345"
+    }
+  },
+  "owa/auth/15.2.2562/themes/resources/segoeui-semilight.ttf": {
+    "status": 200,
+    "ctype": "application/octet-stream",
+    "size": 41560,
+    "headers": {
+      "Cache-Control": "public,max-age=2592000",
+      "Content-Type": "application/octet-stream",
+      "Last-Modified": "Fri, 23 May 2025 17:29:42 GMT",
+      "Accept-Ranges": "bytes",
+      "ETag": "\"04795448ccdb1:0\"",
+      "Server": "Microsoft-IIS/10.0",
+      "request-id": "f47adfe4-d641-4e7e-8b72-a7d699b01934",
+      "X-Powered-By": "ASP.NET",
+      "Date": "Fri, 11 Dec 2026 00:37:58 GMT",
+      "Content-Length": "41560"
+    }
+  },
+  "owa/auth/15.2.2562/themes/resources/segoeui-semilight.eot": {
+    "status": 200,
+    "ctype": "application/vnd.ms-fontobject",
+    "size": 22084,
+    "headers": {
+      "Cache-Control": "public,max-age=2592000",
+      "Content-Type": "application/vnd.ms-fontobject",
+      "Last-Modified": "Fri, 23 May 2025 17:29:42 GMT",
+      "Accept-Ranges": "bytes",
+      "ETag": "\"04795448ccdb1:0\"",
+      "Server": "Microsoft-IIS/10.0",
+      "request-id": "751faef5-9e1f-46d8-aecf-db33b13e29fc",
+      "X-Powered-By": "ASP.NET",
+      "Date": "Fri, 11 Dec 2026 00:37:58 GMT",
+      "Content-Length": "22084"
+    }
+  },
+  "_capture": {
+    "host_placeholder": "{{HOST}}",
+    "feserver_placeholder": "{{FESERVER}}",
+    "feservers_count": 2,
+    "captured_at": "2026-12-11T00:32:55Z",
+    "files": 12
+  }
+}

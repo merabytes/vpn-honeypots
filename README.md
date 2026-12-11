@@ -8,6 +8,7 @@ levantar ahí sin dependencias del resto.
 | --- | --- | --- | --- |
 | [`citrix-gateway/`](citrix-gateway/) | NetScaler Gateway / Citrix Gateway (Receiver for Web) | 8443 | 65 |
 | [`globalprotect/`](globalprotect/) | Palo Alto GlobalProtect (portal PAN-OS) | 8444 | 49 |
+| [`exchange-owa/`](exchange-owa/) | Microsoft Exchange / Outlook Web App (OWA + ECP + servicios) | 8445 | 39 |
 
 ## Desplegados en Vercel
 
@@ -15,10 +16,12 @@ levantar ahí sin dependencias del resto.
 | --- | --- |
 | Citrix Gateway | <https://vpns-citrix-gateway-xavis-projects-d1fc3ed1.vercel.app/> |
 | GlobalProtect | <https://vpns-globalprotect-xavis-projects-d1fc3ed1.vercel.app/> |
+| Exchange / OWA | *(pendiente de crear el proyecto `vpns-exchange-owa` en Vercel)* |
 
-Los dos proyectos de Vercel apuntan a este repo, cada uno con su carpeta como
-*Root Directory* (`citrix-gateway` y `globalprotect`), así que **un push a
-`main` despliega los dos**. Para que la conexión funcione, la GitHub App de
+Los proyectos de Vercel apuntan a este repo, cada uno con su carpeta como
+*Root Directory* (`citrix-gateway`, `globalprotect` y `exchange-owa`), así que
+**un push a `main` los despliega todos**. Para que la conexión funcione, la
+GitHub App de
 Vercel necesita acceso a este repositorio (GitHub → Settings → GitHub Apps →
 Vercel → Repository access). El repo sólo contiene lo que debe viajar —los logs
 de capturas están en el `.gitignore`—, que es lo que hace segura esa vía.
