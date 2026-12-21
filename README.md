@@ -30,8 +30,9 @@ visitante ─► ALB (TLS) ─► tarea: sentra-waf :8092 ─► app 127.0.0.1:8
 ```
 
 **Cómo se despliega.** `.github/workflows/deploy.yml`, en cada push a `main` que
-toque alguna de las tres carpetas, construye la imagen arm64 (el `Dockerfile` de la
-carpeta) solo de los sitios cambiados, con la etiqueta del commit (7 caracteres), la
+cambie lo que entra en la imagen de algún sitio (`Dockerfile`, `app.py`, `asgi.py`,
+`requirements.txt`, `static_cache/`; un README o los tests no), construye la imagen
+arm64 solo de esos sitios, con la etiqueta del commit (7 caracteres), la
 sube a su ECR y cambia **solo** el parámetro `ImageTag` de su pila con un change set
 (`scripts/deploy/rollout.sh`). Espera a que ECS quede estable y pide la página de
 logon por el ALB con el SNI del host (`scripts/deploy/check.sh`), así que comprueba

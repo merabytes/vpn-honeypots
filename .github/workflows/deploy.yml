@@ -9,8 +9,9 @@ name: Deploy
 #   globalprotect/   gp       gp.merabytes.com        merabytes-sites/gp       merabytes-site-gp
 #   exchange-owa/    outlook  outlook.merabytes.com   merabytes-sites/outlook  merabytes-site-outlook
 #
-# Un push a `main` construye y despliega solo los sitios cuya carpeta ha cambiado (la tabla
-# es scripts/deploy/sites.json). Por cada uno: imagen arm64 con la etiqueta del commit (los 7
+# Un push a `main` construye y despliega solo los sitios en cuya imagen ha cambiado algo (el
+# Dockerfile, app.py, asgi.py, requirements.txt, static_cache/; la tabla de sitios es
+# scripts/deploy/sites.json). Por cada uno: imagen arm64 con la etiqueta del commit (los 7
 # primeros caracteres del SHA), subida a su ECR, y un change set que cambia SOLO el parámetro
 # ImageTag de su pila (scripts/deploy/rollout.sh). Espera a que ECS quede estable y pide la
 # página de logon por el ALB (scripts/deploy/check.sh).
@@ -92,12 +93,16 @@ jobs:
             echo "::notice::No hay un commit anterior con el que comparar: se despliegan los tres."
             sites=$(jq -c '.' "$table")
           else
-            # Los sitios con algún fichero cambiado en su carpeta. Si un despliegue anterior
-            # se quedó esperando y se canceló, el de ahora construye el commit más nuevo, que
-            # ya lleva sus cambios (la concurrencia es por sitio).
+            # Los sitios con algún cambio en lo que entra en su imagen (la lista blanca de su
+            # .dockerignore, el Dockerfile y el propio .dockerignore): un README o la suite de
+            # tests no mueven el servicio. Si un despliegue anterior se quedó esperando y se
+            # canceló, el de ahora construye el commit más nuevo, que ya lleva sus cambios (la
+            # concurrencia es por sitio).
             changed=$(git diff --name-only "$BEFORE" "$GITHUB_SHA" | jq -R . | jq -sc .)
-            sites=$(jq -c --argjson changed "$changed" \
-              '[.[] | . as $s | select($changed | any(startswith($s.dir + "/")))]' "$table")
+            sites=$(jq -c --argjson changed "$changed" '[.[] | . as $s | select($changed | any(
+              startswith($s.dir + "/") and
+              (ltrimstr($s.dir + "/") | test("^(Dockerfile|\\.dockerignore|app\\.py|asgi\\.py|requirements\\.txt|static_cache/)"))
+            ))]' "$table")
           fi
           echo "sites=$sites" >>"$GITHUB_OUTPUT"
           echo "Sitios: $(jq -r 'map(.site) | if length == 0 then "ninguno" else join(", ") end' <<<"$sites")"
