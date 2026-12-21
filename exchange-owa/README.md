@@ -111,7 +111,7 @@ socket (ver `HONEYPOT_TRUSTED_PROXIES`).
 | `OWA_FESERVERS` | `EXCH-FE01,EXCH-FE02` | Nombres de front-end (neutros) que rota `X-FEServer` |
 | `OWA_ARR` | `1` | Anunciar ARR (`X-Powered-By: ARR/x.x`); Wappalyzer lo lee como IIS |
 | `OWA_ARR_VERSION` | `3.0` | Versión de ARR que se anuncia |
-| `GEOIP_ENABLED` | `1` | Geolocalizar la IP de cada captura (ip-api.com) |
+| `GEOIP_ENABLED` | `1` | Geolocalizar la IP de cada captura (ip-api.com, por HTTP). `0` en la imagen de ECS |
 | `TELEGRAM_BOT_TOKEN` | — | Token del bot (BotFather) para avisar de cada captura |
 | `TELEGRAM_CHAT_ID` | — | Id del grupo destino (p. ej. `-1001234567890`) |
 | `TELEGRAM_TOPIC_ID` | — | Id del topic, si el grupo es de tipo foro (`message_thread_id`) |

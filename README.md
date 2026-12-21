@@ -84,7 +84,7 @@ Antes de que el workflow llegue a `main` tienen que existir, en este orden:
    diciendo con qué `ImageTag` crearla; con la pila creada, se relanza.
 
 **Qué registran y dónde.** Cada petición (`event: request`) y cada captura
-(`event: CREDENTIAL_CAPTURE`, con usuario, contraseña, cuerpo y geolocalización)
+(`event: CREDENTIAL_CAPTURE`, con usuario, contraseña y cuerpo)
 salen por stdout como una línea JSON: en ECS van al log group de la tarea en
 CloudWatch. El contenedor no escribe en disco (`HONEYPOT_LOG_FILES=0`). La `ip` de
 cada evento es la del visitante: la app solo cree a `X-Forwarded-For` cuando conecta
@@ -104,6 +104,12 @@ vuelve a ser la del decoy (`Apache`, ninguna, `Microsoft-IIS/10.0`) en vez de
 `Vercel`; desaparecen `X-Vercel-*`, `Age` y el `Cache-Control`/HSTS que Vercel pone
 por defecto; Vercel juntaba las `WWW-Authenticate` repetidas de Exchange en una
 sola (la última) y reescribía el `Cache-Control` del Citrix con espacios.
+
+**Lo que se pierde:** la geolocalización de cada captura (`geo`). ip-api.com gratis
+solo va por HTTP y las tareas de merabytes-sites solo salen por 443, así que la
+imagen la apaga (`GEOIP_ENABLED=0`): encendida, cada captura tardaría 4 s en
+contestar y se quedaría igual sin `geo`. La IP va en cada evento. Para recuperarla
+hace falta salida por el 80 para los decoys o un servicio de geo por HTTPS.
 
 ## Desplegados en Vercel (hasta mover el DNS)
 

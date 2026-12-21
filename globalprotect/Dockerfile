@@ -14,14 +14,19 @@ FROM python:3.14-slim@sha256:f184ac0582d6fbb935f7398493e0e2dc0a378afb0ee0ce9fe9c
 # HONEYPOT_LOG_FILES=0: cada evento sale por stdout (CloudWatch); el disco del
 # contenedor se pierde con la tarea, así que no se escriben honeypot.log/creds.log.
 # HONEYPOT_PUBLIC_SCHEME=https: el ALB termina TLS y al WAF le llega en claro.
+# GEOIP_ENABLED=0: ip-api.com gratis solo va por HTTP (puerto 80) y las tareas de
+# merabytes-sites solo salen por 443; con la consulta encendida, cada captura
+# tardaría 4 s en contestar (el timeout) y se quedaría igual sin geo. La IP va en
+# cada evento: se geolocaliza después.
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
     HONEYPOT_LOG_FILES=0 \
-    HONEYPOT_PUBLIC_SCHEME=https
+    HONEYPOT_PUBLIC_SCHEME=https \
+    GEOIP_ENABLED=0
 
-# curl, para la comprobación de salud del contenedor (la de ECS la hace con él).
+# curl, para el HEALTHCHECK de abajo y la prueba del workflow antes de subir la imagen.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends curl \
     && rm -rf /var/lib/apt/lists/*

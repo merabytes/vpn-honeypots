@@ -68,6 +68,7 @@ socket (ver `HONEYPOT_TRUSTED_PROXIES`).
 | `TELEGRAM_CHAT_ID` | — | Id del grupo destino (p. ej. `-1001234567890`) |
 | `TELEGRAM_TOPIC_ID` | — | Id del topic, si el grupo es de tipo foro (`message_thread_id`) |
 | `HONEYPOT_DATA_DIR` | la carpeta del proyecto | Dónde escribir `honeypot.log`/`creds.log` (en Vercel, `/tmp`) |
+| `GEOIP_ENABLED` | `1` | Geolocalizar la IP de cada captura (ip-api.com, por HTTP). `0` en la imagen de ECS |
 | `HONEYPOT_DEBUG` | — | `1` (o `LOG_LEVEL=DEBUG`) saca por el log los fallos accesorios: aviso de Telegram, geolocalización, escritura en disco |
 | `LOG_LEVEL` | `INFO` | Nivel de log de la aplicación |
 | `HONEYPOT_LOG_FILES` | `1` | `0` para no escribir `honeypot.log`/`creds.log` (la imagen de ECS: allí el registro es stdout) |

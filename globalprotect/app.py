@@ -165,12 +165,14 @@ def _aviso(msg: str) -> None:
 
 
 # ─── GeoIP lookup (async, non-blocking) ──────────────────────────────────────
+# GeoIP: usa ip-api.com (gratis, sin key, máx 45 req/min, solo HTTP)
+GEOIP_ENABLED = os.environ.get("GEOIP_ENABLED", "1") == "1"
 _geoip_cache: dict = {}
 
 
 def _geoip(ip: str) -> dict:
     """Devuelve dict con country/city/org para una IP. Cachea resultados."""
-    if not ip or ip in ("127.0.0.1", "::1"):
+    if not GEOIP_ENABLED or not ip or ip in ("127.0.0.1", "::1"):
         return {}
     if ip in _geoip_cache:
         return _geoip_cache[ip]

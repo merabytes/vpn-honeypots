@@ -66,7 +66,7 @@ socket (ver `HONEYPOT_TRUSTED_PROXIES`).
 | --- | --- | --- |
 | `PORT` | `443` | Puerto de producción |
 | `WORKERS` | `4` | Workers de uvicorn |
-| `GEOIP_ENABLED` | `1` | Geolocalizar la IP de cada captura (ip-api.com) |
+| `GEOIP_ENABLED` | `1` | Geolocalizar la IP de cada captura (ip-api.com, por HTTP). `0` en la imagen de ECS |
 | `TELEGRAM_BOT_TOKEN` | — | Token del bot (BotFather) para avisar de cada captura |
 | `TELEGRAM_CHAT_ID` | — | Id del grupo destino (p. ej. `-1001234567890`) |
 | `TELEGRAM_TOPIC_ID` | — | Id del topic, si el grupo es de tipo foro (`message_thread_id`) |
