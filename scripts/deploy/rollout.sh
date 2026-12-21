@@ -14,21 +14,23 @@
 # servicio. Cualquier otra cosa (un cambio de plantilla, de red, de roles) no es un cambio de
 # imagen: se despliega site.yaml a mano y el change set se borra sin ejecutarse.
 #
+# Los nombres son los de merabytes-sites (iam/github-deploy.yaml y site.yaml): el rol de
+# despliegue del sitio solo puede crear y ejecutar change sets <sitio>-deploy-* en su pila,
+# siempre con su rol de ejecución, y mirar su servicio.
+#
 # Variables (con valor por defecto):
 #   STACK_NAME         merabytes-site-<sitio>
-#   ECS_CLUSTER        el del servicio de la pila (AWS::ECS::Service)
-#   ECS_SERVICE        el servicio de la pila
-#   CFN_EXEC_ROLE_ARN  arn:aws:iam::<cuenta>:role/merabytes-sites-cfn-exec
-#   CHANGE_SET_PREFIX  site-deploy; el change set se llama <prefijo>-<sitio>-<sufijo>, que es
-#                      lo único que el rol de GitHub puede crear y ejecutar
-#   CHANGE_SET_SUFFIX  la fecha (UTC)
+#   ECS_CLUSTER        merabytes-sites
+#   ECS_SERVICE        la salida ServiceName de la pila (merabytes-site-<sitio>)
+#   CFN_EXEC_ROLE_ARN  arn:aws:iam::<cuenta>:role/merabytes-sites/merabytes-site-<sitio>-cfn-exec
+#   CHANGE_SET_SUFFIX  la fecha (UTC); el change set se llama <sitio>-deploy-<sufijo>
 # Con GITHUB_OUTPUT deja previous_tag, change_set y result (updated | unchanged).
 set -euo pipefail
 
 site=${1:?uso: rollout.sh <sitio> <etiqueta>}
 tag=${2:?uso: rollout.sh <sitio> <etiqueta>}
 stack=${STACK_NAME:-merabytes-site-$site}
-change_set="${CHANGE_SET_PREFIX:-site-deploy}-$site-${CHANGE_SET_SUFFIX:-$(date -u +%Y%m%d-%H%M%S)}"
+change_set="$site-deploy-${CHANGE_SET_SUFFIX:-$(date -u +%Y%m%d-%H%M%S)}"
 export AWS_PAGER=""
 
 fail() {
@@ -50,13 +52,23 @@ output() {
 # El AllowedPattern de ImageTag de los sitios (el mismo que el del licenser).
 [[ $tag =~ ^[A-Za-z0-9._-]{1,128}$ ]] || fail "«$tag» no es una etiqueta válida para ImageTag"
 [[ $change_set =~ ^[A-Za-z][-A-Za-z0-9]{0,127}$ ]] || fail "«$change_set» no vale como nombre de change set"
-exec_role=${CFN_EXEC_ROLE_ARN:-arn:aws:iam::$(aws sts get-caller-identity --query Account --output text):role/merabytes-sites-cfn-exec}
+exec_role=${CFN_EXEC_ROLE_ARN:-arn:aws:iam::$(aws sts get-caller-identity --query Account --output text):role/merabytes-sites/merabytes-site-$site-cfn-exec}
 
 delete_change_set() {
   aws cloudformation delete-change-set --stack-name "$stack" --change-set-name "$change_set" || true
 }
 
-stack_json=$(aws cloudformation describe-stacks --stack-name "$stack" --query 'Stacks[0]' --output json)
+err=$(mktemp)
+trap 'rm -f "$err"' EXIT
+if ! stack_json=$(aws cloudformation describe-stacks --stack-name "$stack" --query 'Stacks[0]' --output json 2>"$err"); then
+  if grep -q 'does not exist' "$err"; then
+    # La primera vez: la pila no se puede crear sin una imagen en el ECR (runbook de
+    # merabytes-sites). La imagen ya está subida; el admin crea la pila con esta etiqueta.
+    fail "La pila $stack no existe todavía. La imagen $tag ya está en el ECR merabytes-sites/$site: crea la pila con ImageTag=$tag (runbook de merabytes-sites) y vuelve a lanzar el workflow."
+  fi
+  cat "$err" >&2
+  fail "No se puede leer la pila $stack."
+fi
 status=$(jq -r '.StackStatus' <<<"$stack_json")
 case "$status" in
   CREATE_COMPLETE | UPDATE_COMPLETE | UPDATE_ROLLBACK_COMPLETE) ;;
@@ -67,15 +79,10 @@ previous=$(jq -r '.Parameters[]? | select(.ParameterKey == "ImageTag") | .Parame
 output previous_tag "$previous"
 echo "Pila $stack ($status), ImageTag=$previous"
 
-# El servicio y su cluster salen de la propia pila: el ARN de un servicio es
-# arn:aws:ecs:<región>:<cuenta>:service/<cluster>/<servicio>.
-service_arn=$(aws cloudformation describe-stack-resources --stack-name "$stack" \
-  --query "StackResources[?ResourceType=='AWS::ECS::Service'].PhysicalResourceId | [0]" --output text)
-arn_path=${service_arn#*:service/}
-cluster=${ECS_CLUSTER:-${arn_path%%/*}}
-service=${ECS_SERVICE:-${arn_path#*/}}
-[ -n "$cluster" ] && [ -n "$service" ] && [ "$cluster" != "$arn_path" ] ||
-  fail "No saco el cluster y el servicio de la pila $stack ($service_arn): dalos con ECS_CLUSTER y ECS_SERVICE."
+# El cluster es el compartido; el servicio, la salida ServiceName de la pila.
+cluster=${ECS_CLUSTER:-merabytes-sites}
+service=${ECS_SERVICE:-$(jq -r '.Outputs[]? | select(.OutputKey == "ServiceName") | .OutputValue' <<<"$stack_json")}
+service=${service:-merabytes-site-$site}
 echo "Servicio $service en el cluster $cluster"
 
 if [ "$previous" = "$tag" ]; then

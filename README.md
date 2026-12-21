@@ -43,19 +43,29 @@ despliega los tres, o el que diga `site`.
 site=vpn -f image_tag=<etiqueta anterior>` (el resumen de cada despliegue trae la
 línea exacta).
 
-**Sin secretos.** El job cambia el token OIDC de GitHub por credenciales del rol
-`merabytes-site-decoys-github-deploy` (`scripts/deploy/github-oidc-role.sh`), que
-solo confía en el environment `decoys-deploy` de este repo. Sin acciones de
-terceros: `actions/checkout` fijada por SHA y shell propio. Antes de que el
-workflow llegue a `main` tienen que existir, en este orden:
+**Sin secretos.** Cada job cambia el token OIDC de GitHub por credenciales del rol
+de su sitio, `merabytes-sites/merabytes-site-<sitio>-github-deploy`
+(`scripts/deploy/github-oidc-role.sh`), y `rollout.sh` pasa a CloudFormation
+`merabytes-sites/merabytes-site-<sitio>-cfn-exec`. Son los de `iam/github-deploy.yaml`
+de merabytes-sites: los tres confían solo en el environment `decoys-deploy` de este
+repo, y cada uno solo sube su imagen, crea y ejecuta change sets `<sitio>-deploy-*`
+en su pila y mira su servicio. Sin acciones de terceros: `actions/checkout` fijada
+por SHA y shell propio.
 
-1. Las pilas de merabytes-sites (ECR, cluster y ALB, y `merabytes-site-{vpn,gp,outlook}`
-   con `AppPort=8080`, `AppHealthPath=/healthz`, `WafMode=monitor` y su `Hosts`), y
-   el certificado del ALB para los tres hosts.
-2. El rol `merabytes-site-decoys-github-deploy` (y el de ejecución de CloudFormation que
-   pasa `rollout.sh`, `merabytes-sites-cfn-exec` por defecto).
-3. El environment `decoys-deploy` en este repo, **solo para `main`** (si no existe,
-   GitHub lo crea sin reglas al primer run):
+Para la comprobación, el workflow necesita el nombre del ALB: la variable del repo
+`SITES_ALB_DNS` (la exportación `merabytes-sites-AlbDnsName`, que el rol no puede
+leer), o una salida `AlbDnsName` en la pila del sitio, que gana si existe. Sin
+ninguna de las dos, `check.sh` va por el DNS público, y hasta mover el DNS contesta
+Vercel y falla.
+
+```bash
+gh variable set SITES_ALB_DNS -R merabytes/vpn-honeypots --body "$ALB"
+```
+
+Antes de que el workflow llegue a `main` tienen que existir, en este orden:
+
+1. El environment `decoys-deploy` en este repo, **solo para `main`** (si no existe,
+   GitHub lo crea sin reglas al primer run, y cualquier rama podría asumir los roles):
 
    ```bash
    gh api -X PUT repos/merabytes/vpn-honeypots/environments/decoys-deploy \
@@ -63,6 +73,15 @@ workflow llegue a `main` tienen que existir, en este orden:
    gh api -X POST repos/merabytes/vpn-honeypots/environments/decoys-deploy/deployment-branch-policies \
      -f name=main -f type=branch
    ```
+
+2. Los roles de los tres sitios (`iam/apply.sh vpn gp outlook` en merabytes-sites) y
+   sus ECR (`registry.yaml`), el cluster y el ALB con el certificado para los tres
+   hosts (`shared.yaml`).
+3. Las pilas `merabytes-site-{vpn,gp,outlook}` (`site.yaml`, runbook de
+   merabytes-sites, con `WafMode=monitor` y el `AppPort` y `AppHealthPath` por
+   defecto: `8080` y `/`, que en los tres contesta 302). Una pila no se puede crear
+   sin una imagen en su ECR: el primer run sube la imagen y falla en «Desplegar»
+   diciendo con qué `ImageTag` crearla; con la pila creada, se relanza.
 
 **Qué registran y dónde.** Cada petición (`event: request`) y cada captura
 (`event: CREDENTIAL_CAPTURE`, con usuario, contraseña, cuerpo y geolocalización)
@@ -73,10 +92,12 @@ el WAF de la tarea (127.0.0.1), y toma la dirección de más a la derecha, la qu
 WAF resolvió detrás del ALB; lo de la izquierda lo escribe quien quiera. Además, el
 WAF manda su propio log de cada petición a Search → Web.
 
-**`/healthz`** contesta `200 ok` solo sin `X-Forwarded-For`, es decir, a la
-comprobación de salud de dentro de la tarea. Lo que llega por el WAF lo lleva
-siempre, así que para un visitante `/healthz` es lo que en el original (302 en el
-Citrix, 404 en los otros dos).
+**`/healthz`** contesta `200 ok` solo sin `X-Forwarded-For`, es decir, a quien
+pregunte desde dentro del contenedor o de la tarea (el `HEALTHCHECK` de la imagen y
+la prueba del workflow antes de subirla; `site.yaml` no le pone comprobación a la
+app: el ALB mira el `/readyz` del WAF). Lo que llega por el WAF lo lleva siempre, así
+que para un visitante `/healthz` es lo que en el original (302 en el Citrix, 404 en
+los otros dos).
 
 **Lo que cambia respecto a Vercel**, todo hacia el original: la cabecera `Server`
 vuelve a ser la del decoy (`Apache`, ninguna, `Microsoft-IIS/10.0`) en vez de

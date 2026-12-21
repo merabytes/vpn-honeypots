@@ -19,12 +19,19 @@ name: Deploy
 # `workflow_dispatch` despliega los tres (o el que diga `site`) desde `main`. Con `image_tag`
 # vuelve atrás a una etiqueta que ya esté en el ECR, sin construir nada.
 #
-# Sin secretos: el token OIDC de GitHub se cambia por credenciales del rol
-# `merabytes-site-decoys-github-deploy`, que solo confía en el environment `decoys-deploy` de
-# este repositorio; ese environment solo admite `main` y tiene que existir, con esa regla,
+# Sin secretos: el token OIDC de GitHub se cambia por credenciales del rol del sitio,
+# `merabytes-sites/merabytes-site-<sitio>-github-deploy` (iam/github-deploy.yaml de
+# merabytes-sites: uno por sitio, los tres confían solo en el environment `decoys-deploy` de
+# este repositorio). Ese rol solo sube imágenes a su ECR, crea y ejecuta change sets
+# `<sitio>-deploy-*` en su pila con su rol de ejecución (`merabytes-site-<sitio>-cfn-exec`) y
+# mira su servicio. El environment solo admite `main` y tiene que existir, con esa regla,
 # antes de que este fichero llegue a `main` (GitHub crea sin reglas el que nombra un job).
 # Sin acciones de terceros: `actions/*` fijadas por SHA y shell propio. Para pararlo,
 # desactivar el workflow en la pestaña Actions.
+#
+# La primera vez la pila del sitio no existe (no se puede crear sin una imagen en el ECR): el
+# run sube la imagen y falla en «Desplegar» diciendo con qué ImageTag crearla (runbook de
+# merabytes-sites).
 
 on:
   push:
@@ -51,12 +58,7 @@ permissions: {}
 env:
   AWS_REGION: eu-central-1
   AWS_DEFAULT_REGION: eu-central-1
-  DEPLOY_ROLE_ARN: arn:aws:iam::318257425368:role/merabytes-site-decoys-github-deploy
-  CFN_EXEC_ROLE_ARN: arn:aws:iam::318257425368:role/merabytes-sites-cfn-exec
   REGISTRY: 318257425368.dkr.ecr.eu-central-1.amazonaws.com
-  # rollout.sh llama al change set <prefijo>-<sitio>-<run>-<intento>: es lo único que el rol
-  # puede crear y ejecutar en las pilas de los sitios.
-  CHANGE_SET_PREFIX: site-deploy
 
 jobs:
   plan:
@@ -137,6 +139,8 @@ jobs:
       SITE: ${{ matrix.site }}
       DIR: ${{ matrix.dir }}
       ECR_REPOSITORY: merabytes-sites/${{ matrix.site }}
+      DEPLOY_ROLE_ARN: arn:aws:iam::318257425368:role/merabytes-sites/merabytes-site-${{ matrix.site }}-github-deploy
+      CFN_EXEC_ROLE_ARN: arn:aws:iam::318257425368:role/merabytes-sites/merabytes-site-${{ matrix.site }}-cfn-exec
       INPUT_TAG: ${{ inputs.image_tag }}
       # El nombre de la sesión de STS: en CloudTrail, cada llamada dice de qué run viene.
       SESSION: decoys-deploy-${{ matrix.site }}-${{ github.run_id }}-${{ github.run_attempt }}
@@ -294,6 +298,8 @@ jobs:
         id: rollout
         env:
           TAG: ${{ steps.cfg.outputs.tag }}
+          # El change set se llama <sitio>-deploy-<run>-<intento>: el rol solo puede crear y
+          # ejecutar <sitio>-deploy-* en la pila del sitio.
           CHANGE_SET_SUFFIX: ${{ github.run_id }}-${{ github.run_attempt }}
         run: |
           set -euo pipefail
@@ -301,7 +307,12 @@ jobs:
           assume_role_from_github "$DEPLOY_ROLE_ARN" "$SESSION"
           scripts/deploy/rollout.sh "$SITE" "$TAG"
 
+      # El ALB sale de la salida AlbDnsName de la pila si la tiene; si no, de la variable del
+      # repositorio SITES_ALB_DNS (la exportación merabytes-sites-AlbDnsName, que el rol no
+      # puede leer). Sin ninguna va por el DNS público, que hasta moverlo lleva a Vercel.
       - name: Comprobar por el ALB
+        env:
+          ALB_DNS: ${{ vars.SITES_ALB_DNS }}
         run: |
           set -euo pipefail
           source scripts/deploy/github-oidc-role.sh
