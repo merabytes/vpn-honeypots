@@ -352,6 +352,71 @@ def test_log():
         fail("El log crece con cada petición")
 
 
+def _ultimo_evento(path, query=""):
+    """El último evento `request` del log con ese path y query."""
+    log_path = Path(__file__).parent / "honeypot.log"
+    for line in reversed(log_path.read_text().splitlines()):
+        try:
+            ev = json.loads(line)
+        except Exception:
+            continue
+        if ev.get("event") == "request" and ev.get("path") == path and ev.get("query") == query:
+            return ev
+    return None
+
+
+def test_detras_del_waf():
+    """
+    En ECS el WAF de Sentra va en la misma tarea: conecta desde 127.0.0.1 y añade
+    al final de X-Forwarded-For el visitante que le dio el ALB. Lo de la izquierda
+    lo escribe quien quiera.
+    """
+    section("Detrás del WAF (ECS)")
+    cadena = {"X-Forwarded-For": "203.0.113.66, 198.51.100.7"}
+
+    r = get("/healthz", allow_redirects=False)
+    if r.status_code == 200 and r.text == "ok\n":
+        ok("/healthz sin X-Forwarded-For (la comprobación de la tarea) → 200")
+    else:
+        fail("/healthz sin X-Forwarded-For → 200", f"{r.status_code} {r.text[:40]!r}")
+    r = get("/healthz", headers={"X-Forwarded-For": "198.51.100.7"}, allow_redirects=False)
+    if r.status_code == 404:
+        ok("/healthz por el WAF → 404, como el original")
+    else:
+        fail("/healthz por el WAF → 404", f"{r.status_code}")
+
+    get("/global-protect/login.esp?waf=1", headers=cadena)
+    time.sleep(0.1)
+    ev = _ultimo_evento("/global-protect/login.esp", "waf=1")
+    if ev and ev.get("ip") == "198.51.100.7":
+        ok("Log de la petición: el visitante que dice el WAF", ev["ip"])
+    else:
+        fail("Log de la petición: el visitante que dice el WAF", str(ev and ev.get("ip")))
+
+    r = get("/global-protect/login.esp")
+    token = re.search(r'name="csrf-token" value="([^"]+)"', r.text).group(1)
+    post("/global-protect/login.esp", headers=cadena, data={
+        "prot": "https:", "server": "", "inputStr": "", "action": "getsoftware",
+        "csrf-token": token, "user": "waf.user", "passwd": "WafPwd!", "ok": "Log In",
+    })
+    time.sleep(0.1)
+    ev = cred_in_log("waf.user")
+    if ev and ev.get("ip") == "198.51.100.7":
+        ok("Captura: el visitante que dice el WAF, no el inventado", ev["ip"])
+    else:
+        fail("Captura: el visitante que dice el WAF", str(ev and ev.get("ip")))
+
+    # Quien no es un proxy de confianza no elige su IP con la cabecera.
+    with honeypot_app.app.test_request_context(
+            "/", headers={"X-Forwarded-For": "203.0.113.66"},
+            environ_base={"REMOTE_ADDR": "198.51.100.20"}):
+        ip = honeypot_app._client_ip()
+    if ip == "198.51.100.20":
+        ok("Sin proxy de confianza delante, X-Forwarded-For no cuenta", ip)
+    else:
+        fail("Sin proxy de confianza delante, X-Forwarded-For no cuenta", ip)
+
+
 # ─── Main ─────────────────────────────────────────────────────────────────────
 def start_server(port):
     """
@@ -363,6 +428,7 @@ def start_server(port):
     """
     import logging
     logging.getLogger("honeypot").setLevel(logging.ERROR)
+    logging.getLogger("honeypot.events").setLevel(logging.ERROR)
     log_path = Path(__file__).parent / "honeypot.log"
     log_path.unlink(missing_ok=True)
 
@@ -401,7 +467,8 @@ def main():
     for suite in (test_headers, test_root_redirect, test_login_page,
                   test_token_rota, test_assets, test_prelogin,
                   test_getsoftware, test_logout_codes, test_captura,
-                  test_post_sin_sesion, test_404, test_telegram_escape, test_log):
+                  test_post_sin_sesion, test_404, test_telegram_escape, test_log,
+                  test_detras_del_waf):
         try:
             suite()
         except Exception as e:
