@@ -1,0 +1,8 @@
+# Lista blanca: al contexto de la imagen sólo va lo que la imagen copia. En la
+# carpeta de trabajo puede haber honeypot.log/creds.log (credenciales reales), el
+# .venv y el .env.local del CLI de Vercel.
+*
+!app.py
+!asgi.py
+!requirements.txt
+!static_cache/
