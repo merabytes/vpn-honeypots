@@ -10,10 +10,11 @@
 # null: ninguna). /healthz no sirve para esto: por el WAF contesta lo mismo que el original
 # (302 o 404).
 #
-# El nombre del ALB sale de la salida AlbDnsName de la pila del sitio si la tiene, o de
-# ALB_DNS (la variable SITES_ALB_DNS del repo: la exportación merabytes-sites-AlbDnsName de
-# shared.yaml). Sin ninguno de los dos va por el DNS público, que hasta moverlo en GoDaddy
-# lleva a Vercel: la cabecera Server lo delata y la comprobación falla.
+# El nombre del ALB, por orden: ALB_DNS si se da a mano, la salida AlbDnsName de la pila del
+# sitio si la tiene, o la exportación merabytes-sites-AlbDnsName de shared.yaml (el rol de
+# despliegue puede leerla con cloudformation:ListExports). Sin ninguno va por el DNS público,
+# que hasta moverlo en GoDaddy lleva a Vercel: la cabecera Server lo delata y la comprobación
+# falla.
 #
 # Lo llama .github/workflows/deploy.yml después de rollout.sh. Variables: STACK_NAME, ALB_DNS
 # y ATTEMPTS (6, cada 10 s).
@@ -40,16 +41,24 @@ text=$(jq -r '.check_text' <<<"$entry")
 server=$(jq -r '.server // ""' <<<"$entry")
 stack=${STACK_NAME:-merabytes-site-$site}
 
-alb=$(aws cloudformation describe-stacks --stack-name "$stack" \
-  --query "Stacks[0].Outputs[?OutputKey=='AlbDnsName'].OutputValue | [0]" --output text)
-[[ $alb == None ]] && alb=""
-alb=${alb:-${ALB_DNS:-}}
+alb=${ALB_DNS:-}
+if [ -z "$alb" ]; then
+  alb=$(aws cloudformation describe-stacks --stack-name "$stack" \
+    --query "Stacks[0].Outputs[?OutputKey=='AlbDnsName'].OutputValue | [0]" --output text)
+  [[ $alb == None ]] && alb=""
+fi
+if [ -z "$alb" ]; then
+  # Un rol sin ListExports no rompe la comprobación: se avisa abajo y se va por el DNS.
+  alb=$(aws cloudformation list-exports \
+    --query "Exports[?Name=='merabytes-sites-AlbDnsName'].Value | [0]" --output text 2>/dev/null || true)
+  [[ $alb == None ]] && alb=""
+fi
 connect=()
 if [ -n "$alb" ]; then
   connect=(--connect-to "$host:443:$alb:443")
   echo "https://$host$path por el ALB $alb"
 else
-  echo "::warning title=Sin ALB::Ni la pila $stack tiene la salida AlbDnsName ni hay ALB_DNS (variable SITES_ALB_DNS del repo): se va por el DNS público de $host."
+  echo "::warning title=Sin ALB::No hay ALB_DNS, ni salida AlbDnsName en $stack, ni se puede leer la exportación merabytes-sites-AlbDnsName: se va por el DNS público de $host."
 fi
 
 work=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/check.XXXXXX")

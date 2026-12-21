@@ -307,12 +307,10 @@ jobs:
           assume_role_from_github "$DEPLOY_ROLE_ARN" "$SESSION"
           scripts/deploy/rollout.sh "$SITE" "$TAG"
 
-      # El ALB sale de la salida AlbDnsName de la pila si la tiene; si no, de la variable del
-      # repositorio SITES_ALB_DNS (la exportación merabytes-sites-AlbDnsName, que el rol no
-      # puede leer). Sin ninguna va por el DNS público, que hasta moverlo lleva a Vercel.
+      # El ALB sale de la exportación merabytes-sites-AlbDnsName (o de una salida AlbDnsName
+      # de la pila, si la tiene): la página se pide con el SNI del host aunque el DNS apunte
+      # aún a Vercel.
       - name: Comprobar por el ALB
-        env:
-          ALB_DNS: ${{ vars.SITES_ALB_DNS }}
         run: |
           set -euo pipefail
           source scripts/deploy/github-oidc-role.sh

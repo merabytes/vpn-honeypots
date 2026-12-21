@@ -52,15 +52,9 @@ repo, y cada uno solo sube su imagen, crea y ejecuta change sets `<sitio>-deploy
 en su pila y mira su servicio. Sin acciones de terceros: `actions/checkout` fijada
 por SHA y shell propio.
 
-Para la comprobación, el workflow necesita el nombre del ALB: la variable del repo
-`SITES_ALB_DNS` (la exportación `merabytes-sites-AlbDnsName`, que el rol no puede
-leer), o una salida `AlbDnsName` en la pila del sitio, que gana si existe. Sin
-ninguna de las dos, `check.sh` va por el DNS público, y hasta mover el DNS contesta
-Vercel y falla.
-
-```bash
-gh variable set SITES_ALB_DNS -R merabytes/vpn-honeypots --body "$ALB"
-```
+El nombre del ALB para la comprobación sale de la exportación
+`merabytes-sites-AlbDnsName` de `shared.yaml` (el rol puede leerla), o de una salida
+`AlbDnsName` de la pila si la tiene; a mano, `ALB_DNS=… scripts/deploy/check.sh vpn`.
 
 Antes de que el workflow llegue a `main` tienen que existir, en este orden:
 
