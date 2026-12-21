@@ -12,3 +12,7 @@ download.py
 run.sh
 test_e2e.py
 tail_log.py
+
+# La imagen de ECS no pinta nada en Vercel
+Dockerfile
+.dockerignore

@@ -52,6 +52,11 @@ para que Python también.
  "geo": {"city": "Madrid"}}
 ```
 
+Además, cada evento sale por **stdout** como una línea JSON sin prefijo. En ECS
+es el registro de verdad (va a CloudWatch y el contenedor no escribe en disco,
+`HONEYPOT_LOG_FILES=0`); la `ip` es la del visitante que dice el WAF, no la del
+socket (ver `HONEYPOT_TRUSTED_PROXIES`).
+
 ## Variables de entorno
 
 | Variable | Por defecto | Para qué |
@@ -63,8 +68,11 @@ para que Python también.
 | `TELEGRAM_CHAT_ID` | — | Id del grupo destino (p. ej. `-1001234567890`) |
 | `TELEGRAM_TOPIC_ID` | — | Id del topic, si el grupo es de tipo foro (`message_thread_id`) |
 | `HONEYPOT_DATA_DIR` | la carpeta del proyecto | Dónde escribir `honeypot.log`/`creds.log` (en Vercel, `/tmp`) |
+| `GEOIP_ENABLED` | `1` | Geolocalizar la IP de cada captura (ip-api.com, por HTTP). `0` en la imagen de ECS |
 | `HONEYPOT_DEBUG` | — | `1` (o `LOG_LEVEL=DEBUG`) saca por el log los fallos accesorios: aviso de Telegram, geolocalización, escritura en disco |
 | `LOG_LEVEL` | `INFO` | Nivel de log de la aplicación |
+| `HONEYPOT_LOG_FILES` | `1` | `0` para no escribir `honeypot.log`/`creds.log` (la imagen de ECS: allí el registro es stdout) |
+| `HONEYPOT_TRUSTED_PROXIES` | `127.0.0.0/8,::1/128` | Quién puede decir la IP del visitante con `X-Forwarded-For` (se toma la de más a la derecha que no sea de estos). En ECS, el WAF de la tarea |
 
 Los nombres de Telegram son los de ShellGuard, y también se aceptan los cortos
 `TG_TOKEN`, `TG_CHAT_ID` y `TG_TOPIC_ID`. El bot tiene que estar en el grupo. En
@@ -75,6 +83,14 @@ El aviso se manda **en el momento**, no en segundo plano: en serverless un hilo
 de fondo puede morir al terminar la respuesta y perder la captura.
 
 La geolocalización (ip-api.com) va siempre activada, como en el de Citrix.
+
+## Desplegar en ECS
+
+La imagen es el `Dockerfile` de esta carpeta (arm64, sin root, uvicorn en `:8080`)
+y la despliega `.github/workflows/deploy.yml` en cada push a `main` que toque esta
+carpeta: sitio `gp`, `gp.merabytes.com`, detrás del WAF de Sentra en modo monitor.
+El cómo, la vuelta atrás y lo que hace falta en AWS y en GitHub, en el README del
+repo.
 
 ## Desplegar en Vercel
 

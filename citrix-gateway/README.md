@@ -55,19 +55,27 @@ Ambos ficheros son JSON por línea:
 
 `tail_log.py` los muestra en vivo ya formateados.
 
+Además, cada evento sale por **stdout** como una línea JSON sin prefijo. En ECS
+es el registro de verdad (va a CloudWatch y el contenedor no escribe en disco,
+`HONEYPOT_LOG_FILES=0`); la `ip` es la del visitante que dice el WAF, no la del
+socket (ver `HONEYPOT_TRUSTED_PROXIES`).
+
 ## Variables de entorno
 
 | Variable | Por defecto | Para qué |
 | --- | --- | --- |
 | `PORT` | `443` | Puerto de producción |
 | `WORKERS` | `4` | Workers de uvicorn |
-| `GEOIP_ENABLED` | `1` | Geolocalizar la IP de cada captura (ip-api.com) |
+| `GEOIP_ENABLED` | `1` | Geolocalizar la IP de cada captura (ip-api.com, por HTTP). `0` en la imagen de ECS |
 | `TELEGRAM_BOT_TOKEN` | — | Token del bot (BotFather) para avisar de cada captura |
 | `TELEGRAM_CHAT_ID` | — | Id del grupo destino (p. ej. `-1001234567890`) |
 | `TELEGRAM_TOPIC_ID` | — | Id del topic, si el grupo es de tipo foro (`message_thread_id`) |
 | `HONEYPOT_DATA_DIR` | la carpeta del proyecto | Dónde escribir `honeypot.log`/`creds.log` (en Vercel, `/tmp`) |
 | `HONEYPOT_DEBUG` | — | `1` (o `LOG_LEVEL=DEBUG`) saca por el log los fallos accesorios: aviso de Telegram, geolocalización, escritura en disco |
 | `LOG_LEVEL` | `INFO` | Nivel de log de la aplicación |
+| `HONEYPOT_LOG_FILES` | `1` | `0` para no escribir `honeypot.log`/`creds.log` (la imagen de ECS: allí el registro es stdout) |
+| `HONEYPOT_TRUSTED_PROXIES` | `127.0.0.0/8,::1/128` | Quién puede decir la IP del visitante con `X-Forwarded-For` (se toma la de más a la derecha que no sea de estos). En ECS, el WAF de la tarea |
+| `HONEYPOT_PUBLIC_SCHEME` | — | Esquema de las redirecciones absolutas; la imagen pone `https` (el ALB termina TLS y el WAF manda `X-Forwarded-Proto: http`) |
 
 Los nombres de Telegram son los de ShellGuard, y también se aceptan los cortos
 `TG_TOKEN`, `TG_CHAT_ID` y `TG_TOPIC_ID`. El bot tiene que estar en el grupo. En
@@ -76,6 +84,14 @@ el README del repo está el paso a paso para sacar el id del grupo y el del topi
 
 El aviso se manda **en el momento**, no en segundo plano: en serverless un hilo
 de fondo puede morir al terminar la respuesta y perder la captura.
+
+## Desplegar en ECS
+
+La imagen es el `Dockerfile` de esta carpeta (arm64, sin root, uvicorn en `:8080`)
+y la despliega `.github/workflows/deploy.yml` en cada push a `main` que toque esta
+carpeta: sitio `vpn`, `vpn.merabytes.com`, detrás del WAF de Sentra en modo monitor.
+El cómo, la vuelta atrás y lo que hace falta en AWS y en GitHub, en el README del
+repo.
 
 ## Desplegar en Vercel
 

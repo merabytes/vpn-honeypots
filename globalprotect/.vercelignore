@@ -11,3 +11,7 @@ creds.log
 download.py
 run.sh
 test_e2e.py
+
+# La imagen de ECS no pinta nada en Vercel
+Dockerfile
+.dockerignore

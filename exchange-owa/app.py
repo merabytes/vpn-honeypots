@@ -18,7 +18,7 @@ El host del que se capturó se lee de _meta.json y se reescribe al host de cada
 petición; los nombres internos del front-end (X-FEServer) se generan neutros. Así
 el honeypot es agnóstico de marca: se ve igual que un Exchange cualquiera.
 """
-import os, re, json, uuid, random, mimetypes, logging
+import os, re, sys, json, ipaddress, uuid, random, mimetypes, logging
 import urllib.request, urllib.parse
 from html import escape
 from pathlib import Path
@@ -59,6 +59,16 @@ def _detect_version() -> str:
 _FESERVERS = [s.strip() for s in os.environ.get(
     "OWA_FESERVERS", "EXCH-FE01,EXCH-FE02").split(",") if s.strip()]
 
+# Application Request Routing (ARR): módulo de IIS que se usa como reverse-proxy
+# delante de Exchange. Se anuncia con una segunda cabecera `X-Powered-By: ARR/x.x`.
+# Wappalyzer (el motor del fingerprint-scanner de Sentra) detecta ARR con esa
+# cabecera y ARR *implica IIS*, así que es lo que hace que el honeypot se marque
+# como IIS incluso detrás de un borde (Vercel) que reescribe la cabecera `Server`.
+# Al servirlo uno mismo, el `Server: Microsoft-IIS/10.0` ya marca IIS por su
+# cuenta; ARR es además un topología real y plausible delante de Exchange.
+ARR_ENABLED = os.environ.get("OWA_ARR", "1") == "1"
+ARR_VERSION = os.environ.get("OWA_ARR_VERSION", "3.0")
+
 # GeoIP: usa ip-api.com (gratis, sin key, máx 45 req/min)
 GEOIP_ENABLED = os.environ.get("GEOIP_ENABLED", "1") == "1"
 
@@ -88,6 +98,74 @@ logging.basicConfig(
     datefmt="%Y-%m-%d %H:%M:%S",
 )
 log = logging.getLogger("honeypot")
+
+
+# ─── Eventos: una línea JSON por stdout ───────────────────────────────────────
+# Cada petición y cada captura salen por stdout como una línea JSON, sin prefijo:
+# en ECS es lo que el driver de logs lleva a CloudWatch y en Vercel lo que se ve en
+# sus logs. No dependen de LOG_LEVEL (perder una captura es lo peor que le puede
+# pasar a un honeypot). Los avisos del propio honeypot (`log`) siguen por stderr.
+events = logging.getLogger("honeypot.events")
+events.setLevel(logging.INFO)
+events.propagate = False
+if not events.handlers:
+    _stdout = logging.StreamHandler(sys.stdout)
+    _stdout.setFormatter(logging.Formatter("%(message)s"))
+    events.addHandler(_stdout)
+
+# honeypot.log/creds.log además de stdout. En un servidor propio son el registro;
+# en un contenedor (HONEYPOT_LOG_FILES=0) el registro es stdout y el disco sobra.
+LOG_FILES = os.environ.get("HONEYPOT_LOG_FILES", "1") != "0"
+
+
+# ─── IP del visitante ─────────────────────────────────────────────────────────
+# Proxies de confianza: los que se conectan a la app y pueden decir quién es el
+# visitante. En ECS es el WAF de Sentra, en la misma tarea (127.0.0.1): añade al
+# final de X-Forwarded-For el cliente que ha resuelto él (el de detrás del ALB, en
+# el que confía) y nadie más llega al puerto de la app. Lo que hay a la izquierda
+# de esa cadena lo escribe quien quiera, así que se lee de derecha a izquierda.
+TRUSTED_PROXIES = tuple(
+    ipaddress.ip_network(red.strip(), strict=False)
+    for red in os.environ.get("HONEYPOT_TRUSTED_PROXIES", "127.0.0.0/8,::1/128").split(",")
+    if red.strip()
+)
+
+
+def _ip(texto):
+    """La dirección de `texto` (las IPv4 mapeadas en IPv6, como IPv4), o None."""
+    try:
+        addr = ipaddress.ip_address(texto.strip())
+    except ValueError:
+        return None
+    if addr.version == 6 and addr.ipv4_mapped:
+        addr = addr.ipv4_mapped
+    return addr
+
+
+def _es_proxy(addr) -> bool:
+    return any(addr in red for red in TRUSTED_PROXIES)
+
+
+def _client_ip() -> str:
+    """
+    IP del visitante de la petición en curso.
+
+    La del socket, salvo que quien conecta sea un proxy de confianza: entonces la
+    dirección más a la derecha de X-Forwarded-For que no sea de un proxy de
+    confianza (la misma regla que aplica el WAF). En Vercel la conexión ya llega
+    con la del visitante, así que da lo mismo que antes.
+    """
+    peer = request.remote_addr or ""
+    addr = _ip(peer)
+    if addr is None or not _es_proxy(addr):
+        return peer
+    cadena = [parte for valor in request.headers.getlist("X-Forwarded-For")
+              for parte in valor.split(",")]
+    for texto in reversed(cadena):
+        candidato = _ip(texto)
+        if candidato is not None and not _es_proxy(candidato):
+            return str(candidato)
+    return peer
 
 
 def _aviso(msg: str) -> None:
@@ -199,6 +277,8 @@ def _tg_notify(text: str):
 # ─── Log utils ────────────────────────────────────────────────────────────────
 def _append_line(path: Path, line: str) -> None:
     """Escribe una línea sin que un fallo de disco tumbe la respuesta."""
+    if not LOG_FILES:
+        return
     try:
         with open(path, "a") as f:
             f.write(line + "\n")
@@ -211,7 +291,7 @@ def _log_event(event: str, extra: dict = None):
     if extra:
         entry.update(extra)
     line = json.dumps(entry, ensure_ascii=False)
-    log.info(line)
+    events.info(line)
     _append_line(LOG_FILE, line)
     if event == "CREDENTIAL_CAPTURE":
         _append_line(CREDS_FILE, line)
@@ -220,6 +300,17 @@ def _log_event(event: str, extra: dict = None):
 # ─── Flask app ────────────────────────────────────────────────────────────────
 app = Flask(__name__, static_folder=None)
 app.config["PROPAGATE_EXCEPTIONS"] = True
+
+
+# ─── Salud (ECS) ──────────────────────────────────────────────────────────────
+# La comprobación de salud del contenedor se hace dentro de la tarea, sin pasar por
+# el WAF, y por eso no lleva X-Forwarded-For. Lo que llega por el WAF lo lleva
+# siempre, así que para un visitante /healthz sigue siendo lo que es en el original
+# (la ruta normal, más abajo). Va antes que el log de peticiones: no ensucia.
+@app.before_request
+def _salud():
+    if request.path == "/healthz" and "X-Forwarded-For" not in request.headers:
+        return Response("ok\n", status=200, content_type="text/plain; charset=utf-8")
 
 
 # ─── WSGI middleware: Server (IIS) y Date, como el Exchange real ─────────────
@@ -315,6 +406,12 @@ def _fingerprint_headers(resp: Response, *, owa_version: bool, feserver: bool,
     resp.headers["request-id"] = _request_id()
     if powered_by:
         resp.headers["X-Powered-By"] = "ASP.NET"
+        if ARR_ENABLED:
+            # Segunda línea X-Powered-By para ARR (implica IIS en Wappalyzer).
+            # Va DESPUÉS de ASP.NET a propósito: si un borde que colapsa cabeceras
+            # repetidas (Vercel) se queda con la última, sobrevive ésta; ASP.NET
+            # se sigue detectando por X-AspNet-Version.
+            resp.headers.add("X-Powered-By", f"ARR/{ARR_VERSION}")
     if owa_version:
         resp.headers["X-OWA-Version"] = OWA_VERSION
     if feserver:
@@ -417,7 +514,7 @@ def _capture_credentials():
     if not (username or password):
         return None, None
 
-    ip = request.headers.get("X-Forwarded-For", request.remote_addr or "").split(",")[0].strip()
+    ip = _client_ip()
     ua = request.headers.get("User-Agent", "")
     geo = _geoip(ip)
 
@@ -445,7 +542,7 @@ def _log_request():
         "method":  request.method,
         "path":    request.path,
         "query":   request.query_string.decode("utf-8", errors="replace"),
-        "ip":      request.remote_addr,
+        "ip":      _client_ip(),
         "ua":      request.headers.get("User-Agent", ""),
         "referer": request.headers.get("Referer", ""),
     })

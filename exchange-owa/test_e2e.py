@@ -11,7 +11,7 @@ Uso:
 
 Arranca el servidor en un hilo, lanza las pruebas y reporta el resultado.
 """
-import sys, os, json, time, threading, argparse, http.client, socket
+import sys, os, re, json, time, threading, argparse, http.client, socket
 from pathlib import Path
 from typing import Optional
 
@@ -232,6 +232,30 @@ def test_credential_capture():
         fail("credencial guardada en creds.log", "no aparece en el log")
 
 
+def test_arr_iis_fingerprint():
+    section("Fingerprint IIS vía ARR (X-Powered-By)")
+    # ARR (Application Request Routing) se detecta por X-Powered-By: ARR/x.x e
+    # implica IIS en Wappalyzer; es lo que marca IIS aun detrás de un borde que
+    # reescribe la cabecera Server. Debe salir en el documento principal (logon).
+    _, h, _ = raw_request("GET", "/owa/auth/logon.aspx?url=x&reason=0")
+    powered = hall(h, "X-Powered-By")
+    if any(v == "ASP.NET" for v in powered):
+        ok("X-Powered-By: ASP.NET presente (detecta ASP.NET)")
+    else:
+        fail("X-Powered-By ASP.NET", f"{powered}")
+    if any(re.match(r"^ARR/[\d.]+$", v) for v in powered):
+        ok("X-Powered-By: ARR/x.x presente (ARR ⇒ IIS en Wappalyzer)",
+           next(v for v in powered if v.startswith("ARR/")))
+    else:
+        fail("X-Powered-By ARR", f"{powered} — sin la línea ARR")
+    # X-AspNet-Version mantiene ASP.NET aunque un borde se quede con una sola
+    # línea X-Powered-By.
+    if hget(h, "X-AspNet-Version"):
+        ok("X-AspNet-Version presente (respaldo de ASP.NET)")
+    else:
+        fail("X-AspNet-Version", "ausente")
+
+
 def test_server_masking():
     section("Enmascaramiento del stack")
     st, h, _ = raw_request("GET", "/owa/")
@@ -303,6 +327,69 @@ def test_assets():
             fail(f"{path.split('/')[-1]} servido", f"status {st}, {len(body)} B")
 
 
+def _ultimo_evento(path, query=""):
+    """El último evento `request` del log con ese path y query."""
+    log_path = _TMP / "honeypot.log"
+    for line in reversed(log_path.read_text().splitlines()):
+        try:
+            ev = json.loads(line)
+        except Exception:
+            continue
+        if ev.get("event") == "request" and ev.get("path") == path and ev.get("query") == query:
+            return ev
+    return None
+
+
+def test_detras_del_waf():
+    """
+    En ECS el WAF de Sentra va en la misma tarea: conecta desde 127.0.0.1 y añade
+    al final de X-Forwarded-For el visitante que le dio el ALB. Lo de la izquierda
+    lo escribe quien quiera.
+    """
+    section("Detrás del WAF (ECS)")
+    cadena = {"X-Forwarded-For": "203.0.113.66, 198.51.100.7"}
+
+    st, _, body = raw_request("GET", "/healthz")
+    if st == 200 and body == b"ok\n":
+        ok("/healthz sin X-Forwarded-For (la comprobación de la tarea) → 200")
+    else:
+        fail("/healthz sin X-Forwarded-For → 200", f"{st} {body[:40]!r}")
+    st, _, _ = raw_request("GET", "/healthz", headers={"X-Forwarded-For": "198.51.100.7"})
+    if st == 404:
+        ok("/healthz por el WAF → 404 de IIS, como el original")
+    else:
+        fail("/healthz por el WAF → 404", f"{st}")
+
+    raw_request("GET", "/owa/auth/logon.aspx?waf=1", headers=cadena)
+    time.sleep(0.1)
+    ev = _ultimo_evento("/owa/auth/logon.aspx", "waf=1")
+    if ev and ev.get("ip") == "198.51.100.7":
+        ok("Log de la petición: el visitante que dice el WAF", ev["ip"])
+    else:
+        fail("Log de la petición: el visitante que dice el WAF", str(ev and ev.get("ip")))
+
+    body = ("destination=https%3a%2f%2fmail.test.local%2fowa%2f&flags=4&forcedownlevel=0"
+            "&username=waf.user&password=WafPwd%21&passwordText=&isUtf8=1")
+    raw_request("POST", "/owa/auth.owa", body=body,
+                headers={"Content-Type": "application/x-www-form-urlencoded", **cadena})
+    time.sleep(0.1)
+    ev = cred_in_log("waf.user")
+    if ev and ev.get("ip") == "198.51.100.7":
+        ok("Captura: el visitante que dice el WAF, no el inventado", ev["ip"])
+    else:
+        fail("Captura: el visitante que dice el WAF", str(ev and ev.get("ip")))
+
+    # Quien no es un proxy de confianza no elige su IP con la cabecera.
+    with honeypot_app.app.test_request_context(
+            "/", headers={"X-Forwarded-For": "203.0.113.66"},
+            environ_base={"REMOTE_ADDR": "198.51.100.20"}):
+        ip = honeypot_app._client_ip()
+    if ip == "198.51.100.20":
+        ok("Sin proxy de confianza delante, X-Forwarded-For no cuenta", ip)
+    else:
+        fail("Sin proxy de confianza delante, X-Forwarded-For no cuenta", ip)
+
+
 # ─── Utilidades ───────────────────────────────────────────────────────────────
 def cred_in_log(username: str) -> Optional[dict]:
     log_path = _TMP / "creds.log"
@@ -330,6 +417,8 @@ def wait_port(port, timeout=10):
 
 
 def run_server(port):
+    import logging
+    logging.getLogger("honeypot.events").setLevel(logging.ERROR)
     from asgi import app as asgi_app
     import uvicorn
     uvicorn.run(asgi_app, host="127.0.0.1", port=port, log_level="error",
@@ -361,10 +450,12 @@ def main():
     test_logon_page()
     test_auth_challenges()
     test_credential_capture()
+    test_arr_iis_fingerprint()
     test_server_masking()
     test_feserver_rotation()
     test_404()
     test_assets()
+    test_detras_del_waf()
 
     passed = sum(1 for _, p, _ in RESULTS if p)
     total = len(RESULTS)

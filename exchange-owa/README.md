@@ -96,6 +96,11 @@ Ambos ficheros son JSON por línea:
 
 `tail_log.py` los muestra en vivo ya formateados.
 
+Además, cada evento sale por **stdout** como una línea JSON sin prefijo. En ECS
+es el registro de verdad (va a CloudWatch y el contenedor no escribe en disco,
+`HONEYPOT_LOG_FILES=0`); la `ip` es la del visitante que dice el WAF, no la del
+socket (ver `HONEYPOT_TRUSTED_PROXIES`).
+
 ## Variables de entorno
 
 | Variable | Por defecto | Para qué |
@@ -104,18 +109,30 @@ Ambos ficheros son JSON por línea:
 | `WORKERS` | `4` | Workers de uvicorn |
 | `OWA_VERSION` | `15.2.2562.17` | Versión que se anuncia en `X-OWA-Version` |
 | `OWA_FESERVERS` | `EXCH-FE01,EXCH-FE02` | Nombres de front-end (neutros) que rota `X-FEServer` |
-| `GEOIP_ENABLED` | `1` | Geolocalizar la IP de cada captura (ip-api.com) |
+| `OWA_ARR` | `1` | Anunciar ARR (`X-Powered-By: ARR/x.x`); Wappalyzer lo lee como IIS |
+| `OWA_ARR_VERSION` | `3.0` | Versión de ARR que se anuncia |
+| `GEOIP_ENABLED` | `1` | Geolocalizar la IP de cada captura (ip-api.com, por HTTP). `0` en la imagen de ECS |
 | `TELEGRAM_BOT_TOKEN` | — | Token del bot (BotFather) para avisar de cada captura |
 | `TELEGRAM_CHAT_ID` | — | Id del grupo destino (p. ej. `-1001234567890`) |
 | `TELEGRAM_TOPIC_ID` | — | Id del topic, si el grupo es de tipo foro (`message_thread_id`) |
 | `HONEYPOT_DATA_DIR` | la carpeta del proyecto | Dónde escribir los logs (en Vercel, `/tmp`) |
 | `HONEYPOT_DEBUG` | — | `1` saca por el log los fallos accesorios (Telegram, geo, disco) |
 | `LOG_LEVEL` | `INFO` | Nivel de log de la aplicación |
+| `HONEYPOT_LOG_FILES` | `1` | `0` para no escribir `honeypot.log`/`creds.log` (la imagen de ECS: allí el registro es stdout) |
+| `HONEYPOT_TRUSTED_PROXIES` | `127.0.0.0/8,::1/128` | Quién puede decir la IP del visitante con `X-Forwarded-For` (se toma la de más a la derecha que no sea de estos). En ECS, el WAF de la tarea |
 
 Los nombres de Telegram son los de ShellGuard, y también se aceptan los cortos
 `TG_TOKEN`, `TG_CHAT_ID` y `TG_TOPIC_ID`. El aviso se manda en el momento (no en
 segundo plano): en serverless un hilo de fondo puede morir al terminar la
 respuesta. En el README del repo está el paso a paso para montar el bot.
+
+## Desplegar en ECS
+
+La imagen es el `Dockerfile` de esta carpeta (arm64, sin root, uvicorn en `:8080`)
+y la despliega `.github/workflows/deploy.yml` en cada push a `main` que toque esta
+carpeta: sitio `outlook`, `outlook.merabytes.com`, detrás del WAF de Sentra en modo monitor.
+El cómo, la vuelta atrás y lo que hace falta en AWS y en GitHub, en el README del
+repo.
 
 ## Desplegar en Vercel
 
