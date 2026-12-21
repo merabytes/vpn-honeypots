@@ -1,0 +1,26 @@
+[
+  {
+    "site": "vpn",
+    "dir": "citrix-gateway",
+    "host": "vpn.merabytes.com",
+    "check_path": "/logon/LogonPoint/tmindex.html",
+    "check_text": "ctxs.core.min.js",
+    "server": "Apache"
+  },
+  {
+    "site": "gp",
+    "dir": "globalprotect",
+    "host": "gp.merabytes.com",
+    "check_path": "/global-protect/login.esp",
+    "check_text": "GlobalProtect Portal",
+    "server": null
+  },
+  {
+    "site": "outlook",
+    "dir": "exchange-owa",
+    "host": "outlook.merabytes.com",
+    "check_path": "/owa/auth/logon.aspx",
+    "check_text": "<title>Outlook</title>",
+    "server": "Microsoft-IIS/10.0"
+  }
+]

@@ -1,0 +1,342 @@
+name: Deploy
+
+# Despliegue continuo de los tres decoys en AWS: ECS Fargate en la cuenta 318257425368
+# (eu-central-1), cada tarea con el WAF de Sentra delante en modo monitor. La infraestructura
+# (ECR, cluster, ALB, una pila por sitio) es la de merabytes/merabytes-sites.
+#
+#   carpeta          sitio    host                    ECR                      pila
+#   citrix-gateway/  vpn      vpn.merabytes.com       merabytes-sites/vpn      merabytes-site-vpn
+#   globalprotect/   gp       gp.merabytes.com        merabytes-sites/gp       merabytes-site-gp
+#   exchange-owa/    outlook  outlook.merabytes.com   merabytes-sites/outlook  merabytes-site-outlook
+#
+# Un push a `main` construye y despliega solo los sitios cuya carpeta ha cambiado (la tabla
+# es scripts/deploy/sites.json). Por cada uno: imagen arm64 con la etiqueta del commit (los 7
+# primeros caracteres del SHA), subida a su ECR, y un change set que cambia SOLO el parámetro
+# ImageTag de su pila (scripts/deploy/rollout.sh). Espera a que ECS quede estable y pide la
+# página de logon por el ALB (scripts/deploy/check.sh).
+#
+# `workflow_dispatch` despliega los tres (o el que diga `site`) desde `main`. Con `image_tag`
+# vuelve atrás a una etiqueta que ya esté en el ECR, sin construir nada.
+#
+# Sin secretos: el token OIDC de GitHub se cambia por credenciales del rol
+# `merabytes-site-decoys-github-deploy`, que solo confía en el environment `decoys-deploy` de
+# este repositorio; ese environment solo admite `main` y tiene que existir, con esa regla,
+# antes de que este fichero llegue a `main` (GitHub crea sin reglas el que nombra un job).
+# Sin acciones de terceros: `actions/*` fijadas por SHA y shell propio. Para pararlo,
+# desactivar el workflow en la pestaña Actions.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "citrix-gateway/**"
+      - "globalprotect/**"
+      - "exchange-owa/**"
+  workflow_dispatch:
+    inputs:
+      site:
+        description: "Sitio (all: los tres)"
+        type: choice
+        options: [all, vpn, gp, outlook]
+        default: all
+      image_tag:
+        description: "Etiqueta que ya está en el ECR (volver atrás, sin construir). Vacío: construir y desplegar este commit."
+        type: string
+        required: false
+        default: ""
+
+permissions: {}
+
+env:
+  AWS_REGION: eu-central-1
+  AWS_DEFAULT_REGION: eu-central-1
+  DEPLOY_ROLE_ARN: arn:aws:iam::318257425368:role/merabytes-site-decoys-github-deploy
+  CFN_EXEC_ROLE_ARN: arn:aws:iam::318257425368:role/merabytes-sites-cfn-exec
+  REGISTRY: 318257425368.dkr.ecr.eu-central-1.amazonaws.com
+  # rollout.sh llama al change set <prefijo>-<sitio>-<run>-<intento>: es lo único que el rol
+  # puede crear y ejecutar en las pilas de los sitios.
+  CHANGE_SET_PREFIX: site-deploy
+
+jobs:
+  plan:
+    name: Sitios a desplegar
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      sites: ${{ steps.plan.outputs.sites }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # Todo el historial: el push se compara con el commit en el que estaba `main`.
+          fetch-depth: 0
+
+      - name: Qué sitios
+        id: plan
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          INPUT_SITE: ${{ inputs.site }}
+        run: |
+          set -euo pipefail
+          table=scripts/deploy/sites.json
+          if [ "$EVENT" = workflow_dispatch ]; then
+            if [ "$INPUT_SITE" = all ]; then
+              sites=$(jq -c '.' "$table")
+            else
+              sites=$(jq -c --arg s "$INPUT_SITE" '[.[] | select(.site == $s)]' "$table")
+            fi
+          elif [[ -z $BEFORE || $BEFORE =~ ^0+$ ]] || ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            echo "::notice::No hay un commit anterior con el que comparar: se despliegan los tres."
+            sites=$(jq -c '.' "$table")
+          else
+            # Los sitios con algún fichero cambiado en su carpeta. Si un despliegue anterior
+            # se quedó esperando y se canceló, el de ahora construye el commit más nuevo, que
+            # ya lleva sus cambios (la concurrencia es por sitio).
+            changed=$(git diff --name-only "$BEFORE" "$GITHUB_SHA" | jq -R . | jq -sc .)
+            sites=$(jq -c --argjson changed "$changed" \
+              '[.[] | . as $s | select($changed | any(startswith($s.dir + "/")))]' "$table")
+          fi
+          echo "sites=$sites" >>"$GITHUB_OUTPUT"
+          echo "Sitios: $(jq -r 'map(.site) | if length == 0 then "ninguno" else join(", ") end' <<<"$sites")"
+
+  deploy:
+    name: Desplegar ${{ matrix.site }}
+    needs: plan
+    if: needs.plan.outputs.sites != '[]'
+    # Las tareas de ECS son ARM64: se construye en nativo, sin QEMU.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.sites) }}
+    # Un despliegue por sitio cada vez, y ninguno se corta a medias. Si llegan varios mientras
+    # uno corre, GitHub solo deja esperando el último: nunca se despliega un commit más viejo
+    # después de uno más nuevo, y el que se cancela lo cubre uno posterior del mismo sitio.
+    concurrency:
+      group: decoys-deploy-${{ matrix.site }}
+      cancel-in-progress: false
+    environment:
+      name: decoys-deploy
+      url: https://${{ matrix.host }}
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        shell: bash
+    env:
+      SITE: ${{ matrix.site }}
+      DIR: ${{ matrix.dir }}
+      ECR_REPOSITORY: merabytes-sites/${{ matrix.site }}
+      INPUT_TAG: ${{ inputs.image_tag }}
+      # El nombre de la sesión de STS: en CloudTrail, cada llamada dice de qué run viene.
+      SESSION: decoys-deploy-${{ matrix.site }}-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - name: Configuración
+        id: cfg
+        run: |
+          set -euo pipefail
+          # Lo hace cumplir el environment; esto es por si alguien lo crea sin la regla.
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error title=Rama equivocada::Solo se despliega desde main (este run es de $GITHUB_REF)."
+            exit 1
+          fi
+          if [ -n "$INPUT_TAG" ]; then
+            if [[ ! $INPUT_TAG =~ ^[A-Za-z0-9._-]{1,128}$ ]]; then
+              echo "::error title=Etiqueta no válida::image_tag solo admite letras, cifras, «.», «_» y «-» (hasta 128)."
+              exit 1
+            fi
+            tag=$INPUT_TAG
+            build=false
+            echo "Se despliega la etiqueta $tag de $ECR_REPOSITORY, que tiene que estar ya en el ECR."
+          else
+            tag=${GITHUB_SHA:0:7}
+            build=true
+            echo "Se construye $DIR/ en $GITHUB_SHA con la etiqueta $tag."
+          fi
+          {
+            echo "tag=$tag"
+            echo "build=$build"
+            echo "image=$REGISTRY/$ECR_REPOSITORY:$tag"
+          } >>"$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # ¿Está ya la etiqueta en el ECR? Volviendo atrás tiene que estar. Construyendo, solo se
+      # aprovecha si es la imagen de este mismo commit (la etiqueta OCI
+      # org.opencontainers.image.revision que pone el paso de construir), que es lo que pasa al
+      # relanzar un run que falló después de subirla. Una etiqueta no se sobrescribe nunca.
+      - name: Imagen en el ECR
+        id: image
+        env:
+          TAG: ${{ steps.cfg.outputs.tag }}
+          BUILD: ${{ steps.cfg.outputs.build }}
+        run: |
+          set -euo pipefail
+          source scripts/deploy/github-oidc-role.sh
+          assume_role_from_github "$DEPLOY_ROLE_ARN" "$SESSION"
+
+          err="$RUNNER_TEMP/ecr-describe.err"
+          if aws ecr describe-images --repository-name "$ECR_REPOSITORY" --image-ids imageTag="$TAG" \
+            --query 'imageDetails[0].imageDigest' --output text >/dev/null 2>"$err"; then
+            exists=true
+          elif grep -q ImageNotFoundException "$err"; then
+            exists=false
+          else
+            cat "$err" >&2
+            exit 1
+          fi
+
+          if [ "$BUILD" = false ]; then
+            if [ "$exists" = false ]; then
+              echo "::error title=Etiqueta sin imagen::$TAG no está en el ECR $ECR_REPOSITORY."
+              exit 1
+            fi
+            echo "push=false" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$exists" = false ]; then
+            echo "push=true" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # Ya está y había que construirla: solo vale si es la de este commit.
+          manifest=$(aws ecr batch-get-image --repository-name "$ECR_REPOSITORY" --image-ids imageTag="$TAG" \
+            --accepted-media-types application/vnd.oci.image.manifest.v1+json \
+            application/vnd.docker.distribution.manifest.v2+json \
+            --query 'images[0].imageManifest' --output text)
+          config=$(jq -r '.config.digest // empty' <<<"$manifest" 2>/dev/null || true)
+          revision=""
+          if [ -n "$config" ]; then
+            url=$(aws ecr get-download-url-for-layer --repository-name "$ECR_REPOSITORY" \
+              --layer-digest "$config" --query downloadUrl --output text)
+            revision=$(curl -sS --fail --max-time 30 "$url" |
+              jq -r '.config.Labels["org.opencontainers.image.revision"] // empty')
+          fi
+          if [ "$revision" != "$GITHUB_SHA" ]; then
+            echo "::error title=Etiqueta ocupada::$TAG ya está en el ECR $ECR_REPOSITORY y no es la imagen que este workflow construye para $GITHUB_SHA (revision: ${revision:-ninguna}). Para desplegar esa imagen tal cual, lanza el workflow con site=$SITE e image_tag=$TAG."
+            exit 1
+          fi
+          echo "La imagen $TAG ya está subida y es de este commit: no se vuelve a construir."
+          echo "push=false" >>"$GITHUB_OUTPUT"
+
+      # Este paso no tiene credenciales de AWS ni del registro. Sin atestaciones: un solo
+      # manifiesto por etiqueta, que es lo que cuentan la regla de ciclo de vida del ECR y el
+      # análisis al subir. El contexto es la carpeta del sitio, con su .dockerignore de lista
+      # blanca.
+      - name: Construir la imagen (arm64)
+        if: steps.image.outputs.push == 'true'
+        env:
+          IMAGE: ${{ steps.cfg.outputs.image }}
+        run: |
+          set -euo pipefail
+          docker buildx build --platform linux/arm64 --provenance=false --sbom=false \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --tag "$IMAGE" --load "$DIR"
+          platform=$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$IMAGE")
+          if [ "$platform" != linux/arm64 ]; then
+            echo "::error title=Arquitectura equivocada::La imagen es $platform y las tareas de ECS son ARM64."
+            exit 1
+          fi
+          # Que arranca y contesta como el decoy antes de subirla: la comprobación de salud
+          # de la tarea y la página de logon, con la cabecera Server del original.
+          docker run -d --name decoy-smoke -p 127.0.0.1:8080:8080 "$IMAGE" >/dev/null
+          trap 'docker logs decoy-smoke 2>&1 | tail -20; docker rm -f decoy-smoke >/dev/null' EXIT
+          for _ in $(seq 1 30); do
+            curl -fsS -o /dev/null http://127.0.0.1:8080/healthz && break
+            sleep 1
+          done
+          curl -fsS -o /dev/null http://127.0.0.1:8080/healthz
+          host=$(jq -r --arg s "$SITE" '.[] | select(.site == $s) | .host' scripts/deploy/sites.json)
+          path=$(jq -r --arg s "$SITE" '.[] | select(.site == $s) | .check_path' scripts/deploy/sites.json)
+          text=$(jq -r --arg s "$SITE" '.[] | select(.site == $s) | .check_text' scripts/deploy/sites.json)
+          curl -fsS -H "Host: $host" -H "X-Forwarded-For: 192.0.2.1" -o "$RUNNER_TEMP/smoke.html" \
+            "http://127.0.0.1:8080$path"
+          if ! grep -qF -- "$text" "$RUNNER_TEMP/smoke.html"; then
+            echo "::error title=Imagen::$path contesta, pero no es la página del decoy (falta «$text»)."
+            exit 1
+          fi
+          echo "La imagen arranca y sirve $path."
+
+      - name: Subir la imagen
+        if: steps.image.outputs.push == 'true'
+        env:
+          TAG: ${{ steps.cfg.outputs.tag }}
+          IMAGE: ${{ steps.cfg.outputs.image }}
+        run: |
+          set -euo pipefail
+          source scripts/deploy/github-oidc-role.sh
+          assume_role_from_github "$DEPLOY_ROLE_ARN" "$SESSION"
+          # El login del registro, en una carpeta propia que se borra al salir del paso.
+          export DOCKER_CONFIG="$RUNNER_TEMP/docker-config"
+          rm -rf "$DOCKER_CONFIG"
+          mkdir -m 700 "$DOCKER_CONFIG"
+          trap 'docker logout "$REGISTRY" >/dev/null 2>&1 || true; rm -rf "$DOCKER_CONFIG"' EXIT
+          aws ecr get-login-password | docker login --username AWS --password-stdin "$REGISTRY"
+          docker push "$IMAGE"
+          digest=$(aws ecr describe-images --repository-name "$ECR_REPOSITORY" --image-ids imageTag="$TAG" \
+            --query 'imageDetails[0].imageDigest' --output text)
+          echo "Subida: $IMAGE ($digest)"
+
+      - name: Desplegar
+        id: rollout
+        env:
+          TAG: ${{ steps.cfg.outputs.tag }}
+          CHANGE_SET_SUFFIX: ${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          source scripts/deploy/github-oidc-role.sh
+          assume_role_from_github "$DEPLOY_ROLE_ARN" "$SESSION"
+          scripts/deploy/rollout.sh "$SITE" "$TAG"
+
+      - name: Comprobar por el ALB
+        run: |
+          set -euo pipefail
+          source scripts/deploy/github-oidc-role.sh
+          assume_role_from_github "$DEPLOY_ROLE_ARN" "$SESSION"
+          scripts/deploy/check.sh "$SITE"
+
+      - name: Resumen
+        if: always() && steps.cfg.outputs.tag != ''
+        env:
+          TAG: ${{ steps.cfg.outputs.tag }}
+          BUILD: ${{ steps.cfg.outputs.build }}
+          PUSHED: ${{ steps.image.outputs.push }}
+          PREVIOUS: ${{ steps.rollout.outputs.previous_tag }}
+          CHANGE_SET: ${{ steps.rollout.outputs.change_set }}
+          RESULT: ${{ steps.rollout.outputs.result }}
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          if [ "$BUILD" = false ]; then
+            origin="ya estaba en el ECR"
+          elif [ "$PUSHED" = true ]; then
+            origin="construida y subida"
+          else
+            origin="la de este commit, ya subida"
+          fi
+          {
+            echo "### Despliegue de $SITE: $JOB_STATUS"
+            echo
+            echo "| | |"
+            echo "| --- | --- |"
+            echo "| Commit | \`$GITHUB_SHA\` |"
+            echo "| ImageTag | \`$TAG\` ($origin) |"
+            echo "| Antes | \`${PREVIOUS:-?}\` |"
+            echo "| Change set | ${CHANGE_SET:-ninguno} |"
+            echo "| Pila | ${RESULT:-sin tocar} |"
+            if [ -n "$PREVIOUS" ] && [ "$PREVIOUS" != "$TAG" ]; then
+              echo
+              echo "Para volver atrás: \`gh workflow run deploy.yml -R $GITHUB_REPOSITORY --ref main -f site=$SITE -f image_tag=$PREVIOUS\`"
+            fi
+          } >>"$GITHUB_STEP_SUMMARY"
+
+      - name: Limpiar
+        if: always()
+        run: rm -rf "$RUNNER_TEMP"/github-oidc.* "$RUNNER_TEMP"/check.* "$RUNNER_TEMP/docker-config" "$RUNNER_TEMP/ecr-describe.err" "$RUNNER_TEMP/smoke.html"
